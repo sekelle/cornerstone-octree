@@ -17,7 +17,13 @@
 
 #include <cassert>
 #include <cstdint>     // for uint32_t and uint64_t
-#include <type_traits> // for std::enable_if_t
+#include <type_traits> // for std::enable_if_t, std::is_constant_evaluated
+
+#if defined(__BMI2__) && !defined(__CUDA_ARCH__) && !defined(__HIP_DEVICE_COMPILE__) && !defined(__znver1__) &&        \
+    !defined(__znver2__)
+#include <immintrin.h>
+#define CSTONE_USE_BMI2_MORTON 1
+#endif
 
 #include "cstone/util/tuple.hpp"
 
@@ -34,6 +40,9 @@ namespace detail
 HOST_DEVICE_FUN
 constexpr unsigned expandBits(unsigned v)
 {
+#if defined(CSTONE_USE_BMI2_MORTON)
+    if (!std::is_constant_evaluated()) { return _pdep_u32(v, 0x09249249u); }
+#endif
     v &= 0x000003ffu; // discard bit higher 10
     v = (v * 0x00010001u) & 0xFF0000FFu;
     v = (v * 0x00000101u) & 0x0F00F00Fu;
@@ -48,6 +57,9 @@ constexpr unsigned expandBits(unsigned v)
 HOST_DEVICE_FUN
 constexpr unsigned compactBits(unsigned v)
 {
+#if defined(CSTONE_USE_BMI2_MORTON)
+    if (!std::is_constant_evaluated()) { return _pext_u32(v, 0x09249249u); }
+#endif
     v &= 0x09249249u;
     v = (v ^ (v >> 2u)) & 0x030c30c3u;
     v = (v ^ (v >> 4u)) & 0x0300f00fu;
@@ -60,6 +72,9 @@ constexpr unsigned compactBits(unsigned v)
 HOST_DEVICE_FUN
 constexpr uint64_t expandBits(uint64_t v)
 {
+#if defined(CSTONE_USE_BMI2_MORTON)
+    if (!std::is_constant_evaluated()) { return _pdep_u64(v, 0x1249249249249249ull); }
+#endif
     uint64_t x = v & 0x1fffffu; // discard bits higher 21
     x          = (x | x << 32u) & 0x001f00000000fffflu;
     x          = (x | x << 16u) & 0x001f0000ff0000fflu;
@@ -75,6 +90,9 @@ constexpr uint64_t expandBits(uint64_t v)
 HOST_DEVICE_FUN
 constexpr uint64_t compactBits(uint64_t v)
 {
+#if defined(CSTONE_USE_BMI2_MORTON)
+    if (!std::is_constant_evaluated()) { return _pext_u64(v, 0x1249249249249249ull); }
+#endif
     v &= 0x1249249249249249lu;
     v = (v ^ (v >> 2u)) & 0x10c30c30c30c30c3lu;
     v = (v ^ (v >> 4u)) & 0x100f00f00f00f00flu;
@@ -98,6 +116,22 @@ iMorton(unsigned ix, unsigned iy, unsigned iz) noexcept
     assert(ix < (1u << maxTreeLevel<KeyType>{}));
     assert(iy < (1u << maxTreeLevel<KeyType>{}));
     assert(iz < (1u << maxTreeLevel<KeyType>{}));
+
+#if defined(CSTONE_USE_BMI2_MORTON)
+    if (!std::is_constant_evaluated())
+    {
+        if constexpr (sizeof(KeyType) == 4)
+        {
+            return static_cast<KeyType>(_pdep_u32(ix, 0x24924924u) | _pdep_u32(iy, 0x12492492u) |
+                                        _pdep_u32(iz, 0x09249249u));
+        }
+        else if constexpr (sizeof(KeyType) == 8)
+        {
+            return static_cast<KeyType>(_pdep_u64(ix, 0x4924924924924924ull) | _pdep_u64(iy, 0x2492492492492492ull) |
+                                        _pdep_u64(iz, 0x1249249249249249ull));
+        }
+    }
+#endif
 
     KeyType xx = detail::expandBits(KeyType(ix));
     KeyType yy = detail::expandBits(KeyType(iy));
@@ -126,6 +160,13 @@ constexpr HOST_DEVICE_FUN KeyType iMorton(unsigned ix, unsigned iy, unsigned iz,
 template<class KeyType>
 constexpr HOST_DEVICE_FUN inline std::enable_if_t<std::is_unsigned<KeyType>{}, unsigned> idecodeMortonX(KeyType code)
 {
+#if defined(CSTONE_USE_BMI2_MORTON)
+    if (!std::is_constant_evaluated())
+    {
+        if constexpr (sizeof(KeyType) == 4) { return _pext_u32(code, 0x24924924u); }
+        else if constexpr (sizeof(KeyType) == 8) { return static_cast<unsigned>(_pext_u64(code, 0x4924924924924924ull)); }
+    }
+#endif
     return detail::compactBits(code >> 2);
 }
 
@@ -133,6 +174,13 @@ constexpr HOST_DEVICE_FUN inline std::enable_if_t<std::is_unsigned<KeyType>{}, u
 template<class KeyType>
 constexpr HOST_DEVICE_FUN inline std::enable_if_t<std::is_unsigned<KeyType>{}, unsigned> idecodeMortonY(KeyType code)
 {
+#if defined(CSTONE_USE_BMI2_MORTON)
+    if (!std::is_constant_evaluated())
+    {
+        if constexpr (sizeof(KeyType) == 4) { return _pext_u32(code, 0x12492492u); }
+        else if constexpr (sizeof(KeyType) == 8) { return static_cast<unsigned>(_pext_u64(code, 0x2492492492492492ull)); }
+    }
+#endif
     return detail::compactBits(code >> 1);
 }
 
@@ -140,6 +188,13 @@ constexpr HOST_DEVICE_FUN inline std::enable_if_t<std::is_unsigned<KeyType>{}, u
 template<class KeyType>
 constexpr HOST_DEVICE_FUN inline std::enable_if_t<std::is_unsigned<KeyType>{}, unsigned> idecodeMortonZ(KeyType code)
 {
+#if defined(CSTONE_USE_BMI2_MORTON)
+    if (!std::is_constant_evaluated())
+    {
+        if constexpr (sizeof(KeyType) == 4) { return _pext_u32(code, 0x09249249u); }
+        else if constexpr (sizeof(KeyType) == 8) { return static_cast<unsigned>(_pext_u64(code, 0x1249249249249249ull)); }
+    }
+#endif
     return detail::compactBits(code);
 }
 
