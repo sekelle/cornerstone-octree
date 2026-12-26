@@ -280,10 +280,25 @@ HOST_DEVICE_FUN inline KeyType sfcNeighbor(const IBox& ibox, unsigned level, int
 template<class T, class KeyType>
 void computeSfcKeys(const T* x, const T* y, const T* z, KeyType* particleKeys, size_t n, const Box<T>& box)
 {
+    const auto axesBits = box.getBoxDimBits(maxTreeLevel<typename KeyType::ValueType>{});
+    assert(axesBits[0] <= maxTreeLevel<typename KeyType::ValueType>{});
+    assert(axesBits[1] <= maxTreeLevel<typename KeyType::ValueType>{});
+    assert(axesBits[2] <= maxTreeLevel<typename KeyType::ValueType>{});
+
+    const T xmin = box.xmin();
+    const T ymin = box.ymin();
+    const T zmin = box.zmin();
+    const T mx   = (1u << axesBits[0]) * box.ilx();
+    const T my   = (1u << axesBits[1]) * box.ily();
+    const T mz   = (1u << axesBits[2]) * box.ilz();
+
 #pragma omp parallel for schedule(static)
     for (std::size_t i = 0; i < n; ++i)
     {
-        if (particleKeys[i] != removeKey<KeyType>::value) { particleKeys[i] = sfc3D<KeyType>(x[i], y[i], z[i], box); }
+        if (particleKeys[i] != removeKey<KeyType>::value)
+        {
+            particleKeys[i] = sfc3D<KeyType>(x[i], y[i], z[i], xmin, ymin, zmin, mx, my, mz, axesBits);
+        }
     }
 }
 
